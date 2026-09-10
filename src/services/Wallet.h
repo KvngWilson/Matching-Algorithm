@@ -3,7 +3,7 @@
 #include <map>
 #include <ostream>
 #include <string>
-#include "OrderBookEntry.h"
+#include "Order.h"
 
 class Wallet
 {
@@ -12,8 +12,8 @@ public:
     void insertCurrency(std::string type, double amount);
     bool removeCurrency(std::string type, double amount);
     bool containsCurrency(std::string type, double amount);
-    bool canFulfillOrder(OrderBookEntry order);
-    void processSale(OrderBookEntry &sale);
+    bool canFulfillOrder(Order order);
+    void processSale(Order &sale);
 
     std::string toString();
     friend std::ostream &operator<<(std::ostream &os, Wallet &wallet);

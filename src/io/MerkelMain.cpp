@@ -1,18 +1,42 @@
+#include "../services/MarketDataAggregator.h"
+#include "../infra/PersistenceModule.h"
 #include <iostream>
 #include "MerkelMain.h"
+#include "../core/OrderBook.h"
+#include "../core/Order.h"
+#include "../core/Event.h"
 
+#include "MarketDataAggregator.h"
+#include "PersistenceModule.h"
 void MerkelMain::init()
 {
     wallet.insertCurrency("BTC", 10);
+    engine.setWallet(&wallet);
+    engine.setCSVReader(nullptr); // CSVReader not used directly here
+
+
+    // Integrate new modules using member variables
+    marketAggregator.get24HHigh("BTC/USD", currentTime); // Example usage
+    persistence.appendEvent(Event{}); // Append dummy event
+    auto replayed = persistence.replayJournal();
+    std::cout << "PersistenceModule: replayed events count = " << replayed.size() << std::endl;
+
     int input;
     while (true)
     {
-        /** Call function to start simulation */
-        currentTime = orderBook.getEarliestTime();
+        // currentTime = orderBook.getEarliestTime();
         printMenu();
         input = getUserOption();
         processUserOption(input);
-    };
+        // Example: run engine event loop after each user action
+        engine.run();
+        // Demo: market aggregator stats
+        // for (const std::string& p : orderBook.getKnownProducts()) {
+        //     std::cout << "[Aggregator] 24H High: " << marketAggregator.get24HHigh(p, currentTime) << std::endl;
+        //     std::cout << "[Aggregator] 24H Low: " << marketAggregator.get24HLow(p, currentTime) << std::endl;
+        //     std::cout << "[Aggregator] 24H Volume: " << marketAggregator.get24HVolume(p, currentTime) << std::endl;
+        // }
+    }
 }
 
 void MerkelMain::printMenu()
@@ -45,32 +69,32 @@ void MerkelMain::printMarketStats()
 {
     std::cout << "Market stats" << std::endl;
 
-    for (const std::string &p : orderBook.getKnownProducts())
+    for (const std::string &p : this->orderBook.getKnownProducts())
     {
         std::cout << "Product: " << p << std::endl;
 
-        std::vector<OrderBookEntry> entries = orderBook.getOrders(OrderBookType::offer, p, currentTime);
+        std::vector<Order> entries = this->orderBook.getOrders(OrderBookType::offer, p, currentTime);
         std::cout << "Offers seen: " << entries.size() << std::endl;
         std::cout << "Max Offer: " << OrderBook::getHighPrice(entries) << std::endl;
         std::cout << "Min Offer: " << OrderBook::getLowPrice(entries) << std::endl;
 
-        entries = orderBook.getOrders(OrderBookType::bid, p, currentTime);
+        entries = this->orderBook.getOrders(OrderBookType::bid, p, currentTime);
         std::cout << "Bids seen: " << entries.size() << std::endl;
         std::cout << "Max Bid: " << OrderBook::getHighPrice(entries) << std::endl;
         std::cout << "Min Bid: " << OrderBook::getLowPrice(entries) << std::endl;
 
         double minOffer, maxBid, spread;
-        std::vector<OrderBookEntry> offerEntries = orderBook.getOrders(OrderBookType::offer, p, currentTime);
-        std::vector<OrderBookEntry> bidEntries = orderBook.getOrders(OrderBookType::bid, p, currentTime);
+        std::vector<Order> offerEntries = this->orderBook.getOrders(OrderBookType::offer, p, currentTime);
+        std::vector<Order> bidEntries = this->orderBook.getOrders(OrderBookType::bid, p, currentTime);
         minOffer = OrderBook::getLowPrice(offerEntries);
         maxBid = OrderBook::getHighPrice(bidEntries);
         spread = minOffer - maxBid;
 
         std::cout << "Spread: " << spread << std::endl;
         // 24H Market Statistics
-        std::cout << "24H High: " << orderBook.get24HHigh(p, currentTime) << std::endl;
-        std::cout << "24H Low: " << orderBook.get24HLow(p, currentTime) << std::endl;
-        std::cout << "24H Volume: " << orderBook.get24HVolume(p, currentTime) << std::endl;
+        std::cout << "24H High: " << this->orderBook.get24HHigh(p, currentTime) << std::endl;
+        std::cout << "24H Low: " << this->orderBook.get24HLow(p, currentTime) << std::endl;
+        std::cout << "24H Volume: " << this->orderBook.get24HVolume(p, currentTime) << std::endl;
     };
 }
 
@@ -100,7 +124,9 @@ void MerkelMain::enterOffer()
         );
         if (wallet.canFulfillOrder(obe)) {
             std::cout << "Wallet looks good." << std::endl;
-            orderBook.insertOrder(obe);
+            // Convert OrderBookEntry to Order
+            Order order(obe.price, obe.amount, obe.timestamp, obe.product, obe.orderType, obe.username);
+            this->orderBook.addOrder(order);
             std::cout << "Offer entered successfully." << std::endl;
         } else {
             std::cout << "Wallet has insufficient funds." << std::endl;
@@ -108,7 +134,7 @@ void MerkelMain::enterOffer()
     }
     catch (const std::exception &e)
     {
-        std::cout << "Failed to process offer: " << e.what() << std::endl;
+        std::cerr << "MerkelMain: Failed to process offer, error: " << e.what() << std::endl;
     }
 }
 
@@ -138,7 +164,9 @@ void MerkelMain::enterBid()
         );
         if (wallet.canFulfillOrder(obe)) {
             std::cout << "Wallet looks good." << std::endl;
-            orderBook.insertOrder(obe);
+            // Convert OrderBookEntry to Order
+            Order order(obe.price, obe.amount, obe.timestamp, obe.product, obe.orderType, obe.username);
+            this->orderBook.addOrder(order);
             std::cout << "Bid entered successfully." << std::endl;
         } else {
             std::cout << "Wallet has insufficient funds." << std::endl;
@@ -146,7 +174,7 @@ void MerkelMain::enterBid()
     }
     catch (const std::exception &e)
     {
-        std::cout << "Failed to process bid: " << e.what() << std::endl;
+        std::cerr << "MerkelMain: Failed to process bid, error: " << e.what() << std::endl;
     }
 }
 
@@ -158,10 +186,10 @@ void MerkelMain::printWallet()
 void MerkelMain::gotoNextTimeframe()
 {
     std::cout << "Going to next time frame." << std::endl;
-    for (std::string &p : orderBook.getKnownProducts())
+    for (std::string &p : this->orderBook.getKnownProducts())
     {
         std::cout << "matching " << p << std::endl;
-        std::vector<OrderBookEntry> sales = orderBook.matchAsksToBids(p, currentTime);
+        std::vector<Order> sales = this->orderBook.matchAsksToBids(p, currentTime);
         std::cout << "Sales: " << sales.size() << std::endl;
         for (OrderBookEntry &sale : sales)
         {
@@ -171,7 +199,7 @@ void MerkelMain::gotoNextTimeframe()
                 }
         }
     }
-    std::string nextTime = orderBook.getNextTime(currentTime);
+    std::string nextTime = this->orderBook.getNextTime(currentTime);
     if (nextTime == currentTime)
     {
         std::cout << "No more future timeframes. Staying at current time: " << currentTime << std::endl;

@@ -38,6 +38,7 @@ std::vector<OrderBookEntry> CSVReader::readCSV(std::string csvFilename)
             }
             catch (const std::exception &e)
             {
+                std::cerr << "CSVReader: Failed to parse line: " << line << ", error: " << e.what() << std::endl;
                 std::cout << "Bad line " << std::endl;
                 continue;
             }
@@ -75,6 +76,7 @@ OrderBookEntry CSVReader::stringsToOBE(std::string priceString, std::string amou
     }
     catch (const std::exception &e)
     {
+        std::cerr << "CSVReader: Failed to open file or parse CSV, error: " << e.what() << std::endl;
         std::cout << "Bad float! " << priceString << std::endl;
         std::cout << "Bad float! " << amountString << std::endl;
         throw;

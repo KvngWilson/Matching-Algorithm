@@ -1,0 +1,297 @@
+You are a senior C++ systems engineer tasked with refactoring an existing order matching engine to make it:
+
+lean (minimal, no unnecessary abstractions)
+
+modular (clear boundaries, low coupling)
+
+well-structured (clean folder hierarchy)
+
+maintainable and scalable
+
+The current codebase includes:
+
+Matching engine core (MatchingEngineCore)
+
+Order book (OrderBook, OrderBookEntry)
+
+Matching policies (PriceTimePolicy, ProRataPolicy, HybridPolicy)
+
+CSV ingestion (CSVReader)
+
+Persistence (PersistenceModule, SnapshotManager)
+
+Market data (MarketDataAggregator)
+
+Wallet (Wallet)
+
+CLI (MerkelMain, main.cpp)
+
+1. Refactoring Objectives
+
+You must:
+
+Reduce code duplication
+
+Eliminate unnecessary abstractions
+
+Consolidate fragmented files
+
+Improve folder structure
+
+Clarify module responsibilities
+
+Keep hot-path code minimal and efficient
+
+Avoid:
+
+overuse of interfaces
+
+deep inheritance trees
+
+unnecessary .h/.cpp splits for trivial logic
+
+2. Folder Structure Redesign
+
+Refactor into a lean, domain-driven structure:
+
+/src
+  /core                # latency-critical logic only
+    matching_engine.h
+    matching_engine.cpp
+    order_book.h
+    order_book.cpp
+    order.h
+
+  /policies            # matching strategies
+    matching_policy.h
+    price_time.h
+    pro_rata.h
+    hybrid.h
+
+  /infra               # non-critical systems
+    persistence.h
+    persistence.cpp
+    snapshot.h
+    snapshot.cpp
+
+  /services            # application logic
+    wallet.h
+    wallet.cpp
+    market_data.h
+    market_data.cpp
+
+  /io                  # input/output only
+    csv_reader.h
+    csv_reader.cpp
+    cli.cpp
+
+/main.cpp
+Requirements
+
+No cross-folder cyclic dependencies
+
+core must not depend on io, services, or infra
+
+Policies must not depend on CLI or persistence
+
+3. File Consolidation Strategy
+Merge Files Where Appropriate
+
+Consolidate overly fragmented files:
+
+Merge small .cpp/.h pairs with trivial logic
+
+Combine tightly related classes:
+
+Example:
+
+OrderBookEntry → merge into order.h
+CSVReader → keep separate (I/O concern)
+SnapshotManager + PersistenceModule → merge into persistence module
+Reduce Header Overhead
+
+Prefer forward declarations
+
+Minimize includes in headers
+
+Move implementation details into .cpp
+
+4. Matching Policy Simplification
+
+Refactor policies to:
+
+eliminate duplicated matching logic
+
+isolate only the allocation strategy differences
+
+Example
+
+Instead of:
+
+class PriceTimePolicy { ... }
+class ProRataPolicy { ... }
+
+Refactor toward:
+
+struct AllocationStrategy {
+    virtual void allocate(...) = 0;
+};
+
+OR (preferred for performance):
+
+template <typename AllocationPolicy>
+class MatchingEngineCore;
+5. Function Consolidation
+
+Identify and merge:
+
+duplicate validation logic
+
+repeated order traversal logic
+
+repeated matching loops across policies
+
+Create:
+
+// shared utility
+match_at_price_level(...)
+
+Keep:
+
+one canonical matching loop
+
+policies only influence allocation behavior
+
+6. Order Book Simplification
+
+Refactor OrderBook to:
+
+remove unnecessary getters/setters
+
+expose only essential operations:
+
+add_order(...)
+match_order(...)
+cancel_order(...)
+get_best_bid()
+get_best_ask()
+
+Avoid:
+
+excessive encapsulation that adds no value
+
+splitting logic across too many helper classes
+
+7. Remove Dead or Redundant Code
+
+Audit and remove:
+
+unused methods
+
+duplicated helpers
+
+legacy debugging code
+
+redundant abstractions
+
+8. Clear Module Boundaries
+
+Enforce strict responsibilities:
+
+Core
+
+matching logic
+
+order book
+
+policies
+
+Services
+
+wallet updates
+
+market stats
+
+Infra
+
+persistence
+
+snapshotting
+
+IO
+
+CSV
+
+CLI
+
+9. Lean Dependency Flow
+
+Enforce one-directional dependency graph:
+
+IO → Services → Core
+         ↓
+       Infra
+
+Core must remain:
+
+independent
+
+reusable
+
+testable in isolation
+
+10. Naming and Consistency
+
+Standardize:
+
+file names: snake_case or lowercase
+
+class names: PascalCase
+
+functions: camelCase
+
+Ensure:
+
+consistent terminology (Order, not OrderEntry vs OrderData inconsistently)
+
+11. Build System Improvement
+
+Refactor build process:
+
+group files by module
+
+reduce compile times
+
+avoid recompiling entire project on small changes
+
+Optional:
+
+introduce CMake with modular targets
+
+12. Deliverables
+
+Provide:
+
+Refactored folder structure
+
+List of files merged or removed
+
+Simplified class diagram
+
+Refactored matching engine core
+
+Consolidated matching logic
+
+Dependency graph
+
+Before/after code complexity comparison
+
+13. Constraints
+
+Do NOT introduce unnecessary frameworks
+
+Do NOT over-engineer abstractions
+
+Maintain or improve performance
+
+Keep the system simple and readable

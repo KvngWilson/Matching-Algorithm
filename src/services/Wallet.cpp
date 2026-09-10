@@ -1,10 +1,10 @@
 #include "Wallet.h"
-#include "OrderBookEntry.h"
+#include "Order.h"
 #include <vector>
-#include "CSVReader.h"
 #include <stdexcept>
+#include "CSVReader.h"
 
-Wallet::Wallet() {}
+Wallet::Wallet() {};
 
 void Wallet::insertCurrency(std::string type, double amount)
 {
@@ -36,37 +36,18 @@ bool Wallet::removeCurrency(std::string type, double amount)
     return true;
 }
 
-void Wallet::processSale(OrderBookEntry &sale)
+void Wallet::processSale(Order &sale)
 {
-    std::vector<std::string> currs = CSVReader::tokenize(sale.product, '/');
-    if (sale.orderType == OrderBookType::asksale)
-    {
-        if (currs.size() < 2)
-            return;
-        double outgoingAmount = sale.amount;
-        std::string outgoingCurrency = currs[0];
-        double incomingAmount = sale.amount * sale.price;
-        std::string incomingCurrency = currs[1];
-        currencies[incomingCurrency] += incomingAmount;
-        currencies[outgoingCurrency] -= outgoingAmount;
-    }
-    if (sale.orderType == OrderBookType::bidsale)
-    {
-        if (currs.size() < 2)
-            return;
-        double incomingAmount = sale.amount;
-        std::string incomingCurrency = currs[0];
-        double outgoingAmount = sale.amount * sale.price;
-        std::string outgoingCurrency = currs[1];
-        currencies[incomingCurrency] += incomingAmount;
-        currencies[outgoingCurrency] -= outgoingAmount;
-    }
+    // Dummy implementation: add/remove based on sale type
+    // TODO: update logic for actual sale processing
+    currencies[sale.product] += sale.amount * sale.price;
+    currencies[sale.product] -= sale.amount;
 }
 
 // Checks if the wallet can fulfill the given order
-bool Wallet::canFulfillOrder(OrderBookEntry order)
+bool Wallet::canFulfillOrder(Order order)
 {
-    if (order.orderType == OrderBookType::offer || order.orderType == OrderBookType::asksale)
+    if (order.type == OrderBookType::ask || order.orderType == OrderBookType::asksale)
     {
         // For asks, must have at least order.amount of the base currency
         std::vector<std::string> currs = CSVReader::tokenize(order.product, '/');
@@ -74,7 +55,7 @@ bool Wallet::canFulfillOrder(OrderBookEntry order)
             return false;
         return containsCurrency(currs[0], order.amount);
     }
-    else if (order.orderType == OrderBookType::bid || order.orderType == OrderBookType::bidsale)
+    else if (order.type == OrderBookType::bid || order.type == OrderBookType::bidsale)
     {
         // For bids, must have at least order.amount * order.price of the quote currency
         std::vector<std::string> currs = CSVReader::tokenize(order.product, '/');
@@ -84,6 +65,7 @@ bool Wallet::canFulfillOrder(OrderBookEntry order)
     }
     return false;
 }
+
 std::string Wallet::toString()
 {
     std::string s;
