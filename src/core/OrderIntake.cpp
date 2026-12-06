@@ -1,41 +1,18 @@
-// OrderIntake.cpp
-
 #include "OrderIntake.h"
-#include <cmath>
-#include <algorithm>
-#include <iostream>
-
-OrderIntake::OrderIntake() : head(0), tail(0) {}
-OrderIntake::~OrderIntake() {}
-
-bool OrderIntake::validateOrder(const Event& evt) const {
-    // Example: check price, quantity, product
-    if (evt.price == 0 || evt.quantity == 0 || evt.product.empty()) {
-        std::cerr << "Invalid order: price, quantity, or product missing." << std::endl;
-        return false;
-    }
-    // Add more validation as needed
-    return true;
+#include <stdexcept>
+bool OrderIntake::validateOrder(const Event& e) const {
+    if(!e.orderId || e.product.empty()) return false;
+    if(e.type==EventType::CancelOrder) return !e.price && !e.quantity;
+    return e.type==EventType::NewOrder && e.price && e.quantity && e.quantity<=MAX_ORDER_QUANTITY && validSide(e.side);
 }
-
-void OrderIntake::normalizeOrder(Event& evt) const {
-    // Example: round price, normalize product name
-    evt.price = static_cast<uint32_t>(std::round(evt.price));
-    std::transform(evt.product.begin(), evt.product.end(), evt.product.begin(), ::toupper);
-    // Add more normalization as needed
+void OrderIntake::normalizeOrder(Event&) const { /* Already normalized by decimal boundary. */ }
+void OrderIntake::enqueueOrder(const Event& e) {
+    if(!validateOrder(e)) throw std::invalid_argument("invalid command");
+    std::lock_guard<std::mutex> lock(mutex_);
+    if(queue_.size()>=65536) throw std::overflow_error("intake queue full");
+    queue_.push_back(e);
 }
-
-void OrderIntake::enqueueOrder(const Event& evt) {
-    orderQueue.push_back(evt);
-    tail.fetch_add(1, std::memory_order_relaxed);
-}
-
-bool OrderIntake::getNextOrder(Event& evt) {
-    size_t h = head.load(std::memory_order_relaxed);
-    if (h < tail.load(std::memory_order_relaxed)) {
-        evt = orderQueue[h];
-        head.fetch_add(1, std::memory_order_relaxed);
-        return true;
-    }
-    return false;
+bool OrderIntake::getNextOrder(Event& e) {
+    std::lock_guard<std::mutex> lock(mutex_); if(queue_.empty()) return false;
+    e=queue_.front(); queue_.pop_front(); return true;
 }

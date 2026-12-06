@@ -1,25 +1,14 @@
-// Event.h
-// Defines the Event type for order intake and matching engine
-
 #pragma once
-#include <string>
-#include <cstdint>
-
-enum class EventType
-{
-    NewOrder,
-    CancelOrder,
-    ModifyOrder,
-    Trade,
-    BookUpdate
-};
-
-struct Event
-{
-    EventType type;
-    uint64_t orderId;
-    uint32_t price;
-    uint32_t quantity;
+#include "Order.h"
+enum class EventType { NewOrder, CancelOrder, ModifyOrder, Trade, BookUpdate };
+struct Event {
+    EventType type{EventType::NewOrder};
+    uint64_t orderId{};
+    Price price{};
+    Quantity quantity{};
     std::string product;
     std::string timestamp;
+    OrderBookType side{OrderBookType::unknown};
+    std::string username{"dataset"};
+    Order asOrder() const { return {orderId, price, quantity, timestamp, product, side, username}; }
 };

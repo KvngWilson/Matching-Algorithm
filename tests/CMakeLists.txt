@@ -1,0 +1,10 @@
+foreach(test_name test_order_book test_pro_rata_fairness test_persistence_snapshot test_stress test_intake)
+    add_executable(${test_name} ${test_name}.cpp)
+    target_link_libraries(${test_name} PRIVATE core policies infra io)
+    # Keep assert checks active in Release builds.
+    target_compile_options(${test_name} PRIVATE -UNDEBUG)
+    add_test(NAME ${test_name} COMMAND ${test_name})
+endforeach()
+foreach(policy PriceTime ProRata Hybrid)
+    add_test(NAME csv_${policy} COMMAND main "${PROJECT_SOURCE_DIR}/2020317.csv" ${policy})
+endforeach()

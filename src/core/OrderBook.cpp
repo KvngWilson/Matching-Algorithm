@@ -1,224 +1,71 @@
-#include <vector>
-#include <string>
-#include <algorithm>
-#include <vector>
-std::vector<std::string> OrderBook::getKnownProducts() const {
-    std::vector<std::string> products;
-    for (const auto& [id, node] : orderLookup) {
-        if (std::find(products.begin(), products.end(), node->order.product) == products.end()) {
-            products.push_back(node->order.product);
-        }
-    }
-    return products;
-}
-
-std::vector<Order> OrderBook::getOrders(OrderBookType type, const std::string& product, const std::string& timestamp) const {
-    std::vector<Order> result;
-    for (const auto& [id, node] : orderLookup) {
-        if (node->order.type == type && node->order.product == product) {
-            result.push_back(node->order);
-        }
-    }
-    return result;
-}
-
-double OrderBook::getHighPrice(const std::vector<Order>& orders) {
-    if (orders.empty()) return 0.0;
-    double maxPrice = orders[0].price;
-    for (const auto& o : orders) {
-        if (o.price > maxPrice) maxPrice = o.price;
-    }
-    return maxPrice;
-}
-
-double OrderBook::getLowPrice(const std::vector<Order>& orders) {
-    if (orders.empty()) return 0.0;
-    double minPrice = orders[0].price;
-    for (const auto& o : orders) {
-        if (o.price < minPrice) minPrice = o.price;
-    }
-    return minPrice;
-}
 #include "OrderBook.h"
-#include <stdexcept>
-#include <cmath>
-#include <iostream>
-#include <vector>
-#include <string>
 #include <algorithm>
-std::vector<std::string> OrderBook::getKnownProducts() const {
-    std::vector<std::string> products;
-    for (const auto& [id, node] : orderLookup) {
-        if (std::find(products.begin(), products.end(), node->order.product) == products.end()) {
-            products.push_back(node->order.product);
-        }
-    }
-    return products;
+#include <utility>
+OrderNodePool::OrderNodePool() : pool(new OrderNode[POOL_SIZE]), freeList(pool.get()) {
+    for (size_t i=0; i+1<POOL_SIZE; ++i) pool[i].next=&pool[i+1];
 }
-
-std::vector<Order> OrderBook::getOrders(OrderBookType type, const std::string& product, const std::string& timestamp) const {
-    std::vector<Order> result;
-    for (const auto& [id, node] : orderLookup) {
-        if (node->order.type == type && node->order.product == product) {
-            result.push_back(node->order);
-        }
-    }
-    return result;
+OrderNode* OrderNodePool::allocate() {
+    if (!freeList) return nullptr;
+    auto* n=freeList; freeList=n->next; n->next=n->prev=nullptr; return n;
 }
-
-double OrderBook::getHighPrice(const std::vector<Order>& orders) {
-    if (orders.empty()) return 0.0;
-    double maxPrice = orders[0].price;
-    for (const auto& o : orders) {
-        if (o.price > maxPrice) maxPrice = o.price;
-    }
-    return maxPrice;
+void OrderNodePool::deallocate(OrderNode* n) noexcept { n->prev=nullptr; n->next=freeList; freeList=n; }
+OrderBook::OrderBook(std::string product) : product_(std::move(product)), nodePool(new OrderNodePool) {
+    orderLookup.reserve(OrderNodePool::POOL_SIZE);
 }
-
-double OrderBook::getLowPrice(const std::vector<Order>& orders) {
-    if (orders.empty()) return 0.0;
-    double minPrice = orders[0].price;
-    for (const auto& o : orders) {
-        if (o.price < minPrice) minPrice = o.price;
-    }
-    return minPrice;
+bool OrderBook::accepts(const Order& o) const {
+    return o.id && o.price && o.amount && o.amount <= MAX_ORDER_QUANTITY && validSide(o.type)
+        && !o.product.empty() && (product_.empty() || product_==o.product) && !findOrder(o.id);
 }
-
-OrderBook::OrderBook()
-{
-    // bidLevels and askLevels are value-initialized to empty levels (head/tail = nullptr)
-}
-
-OrderBook::~OrderBook()
-{
-    // The object pool will release all nodes automatically when it goes out of scope.
-    // However, we clear the lookup map to avoid any dangling pointers (though none exist).
-    orderLookup.clear();
-}
-
-void OrderBook::insertOrder(const Order &order)
-{
-    // Debug output
-    std::cout << "Inserting order: id=" << order.id << ", price=" << order.price << ", amount=" << order.amount << std::endl;
-    // Determine which side (bid or ask)
-    // Validate order fields
-    if (order.amount == 0)
-    {
-        throw std::invalid_argument("Order amount cannot be zero");
+bool OrderBook::insertOrder(const Order& o) {
+    if (!accepts(o) || size() == OrderNodePool::POOL_SIZE) return false;
+    auto& levels=o.type==OrderBookType::bid?bidLevels:askLevels;
+    auto* n=nodePool->allocate();
+    if (!n) return false;
+    bool indexed=false;
+    try {
+        n->order=o;
+        if (product_.empty()) product_=o.product;
+        orderLookup.emplace(o.id,n); indexed=true;
+        auto& l=levels[o.price];
+        n->prev=l.tail;
+        if(l.tail) l.tail->next=n; else l.head=n;
+        l.tail=n; l.total+=o.amount;
+    } catch (...) {
+        if(indexed) orderLookup.erase(o.id);
+        nodePool->deallocate(n); throw;
     }
-    if (order.price < 0.01 || order.price > 1000.0)
-    {
-        throw std::out_of_range("Order price out of bounds");
-    }
-    std::array<PriceLevel, PRICE_GRID_SIZE> &levels =
-        (order.type == OrderBookType::bid) ? bidLevels : askLevels;
-    size_t idx = priceToIndex(order.price);
-    PriceLevel &level = levels[idx];
-    OrderNode *newNode = nodePool.allocate();
-    if (!newNode)
-    {
-        throw std::runtime_error("Order node pool exhausted");
-    }
-    newNode->order = order;
-    newNode->prev = level.tail;
-    newNode->next = nullptr;
-    if (level.tail)
-    {
-        level.tail->next = newNode;
-        level.tail = newNode;
-    }
-    else
-    {
-        level.head = level.tail = newNode;
-    }
-    orderLookup[order.id] = newNode;
-}
-
-bool OrderBook::removeOrder(uint64_t orderId)
-{
-    // Debug output
-    std::cout << "Removing order: id=" << orderId << std::endl;
-
-    auto it = orderLookup.find(orderId);
-    if (it == orderLookup.end())
-    {
-        std::cerr << "OrderBook: Attempted to remove non-existent orderId " << orderId << std::endl;
-        return false;
-    }
-
-    OrderNode *node = it->second;
-    OrderBookType side = node->order.type;
-    size_t idx = priceToIndex(node->order.price);
-    std::cout << "removeOrder: node=" << node << " prev=" << node->prev << " next=" << node->next << std::endl;
-    // Remove node from its price level
-    PriceLevel &level = (side == OrderBookType::bid) ? bidLevels[idx] : askLevels[idx];
-    if (node->prev && node->prev != node) {
-        node->prev->next = node->next;
-        std::cout << "Updated prev->next to " << node->next << std::endl;
-    } else {
-        // Node is the head
-        level.head = node->next;
-        std::cout << "Updated level.head to " << node->next << std::endl;
-    }
-    if (node->next && node->next != node) {
-        node->next->prev = node->prev;
-        std::cout << "Updated next->prev to " << node->prev << std::endl;
-    } else {
-        // Node is the tail
-        level.tail = node->prev;
-        std::cout << "Updated level.tail to " << node->prev << std::endl;
-    }
-    // Deallocate node and erase from map
-    nodePool.deallocate(node);
-    orderLookup.erase(it);
-    std::cout << "Order removed and node deallocated." << std::endl;
     return true;
 }
-
-OrderNode *OrderBook::findOrder(uint64_t orderId)
-{
-    // Debug output
-    std::cout << "Finding order: id=" << orderId << std::endl;
-    auto it = orderLookup.find(orderId);
-    return (it != orderLookup.end()) ? it->second : nullptr;
+bool OrderBook::removeOrder(uint64_t id) {
+    auto it=orderLookup.find(id); if(it==orderLookup.end()) return false;
+    auto* n=it->second;
+    auto& levels=n->order.type==OrderBookType::bid?bidLevels:askLevels;
+    auto level=levels.find(n->order.price); auto& l=level->second;
+    if(n->prev) n->prev->next=n->next; else l.head=n->next;
+    if(n->next) n->next->prev=n->prev; else l.tail=n->prev;
+    l.total-=n->order.amount;
+    if(!l.head) levels.erase(level);
+    orderLookup.erase(it); nodePool->deallocate(n); return true;
 }
-
-OrderNode *OrderBook::bestBid() const
-{
-    // Debug output
-    std::cout << "Finding best bid..." << std::endl;
-    // Bids are sorted in descending price; search from highest index downward
-    for (int i = PRICE_GRID_SIZE - 1; i >= 0; --i)
-    {
-        if (bidLevels[i].head != nullptr)
-        {
-            return bidLevels[i].head;
-        }
-    }
-    return nullptr; // no bids
+bool OrderBook::reduceOrder(uint64_t id, Quantity fill) {
+    auto* n=findOrder(id); if(!n || !fill || fill>n->order.amount) return false;
+    if(fill==n->order.amount) return removeOrder(id);
+    auto& levels=n->order.type==OrderBookType::bid?bidLevels:askLevels;
+    levels.at(n->order.price).total-=fill; n->order.amount-=fill; return true;
 }
-
-OrderNode *OrderBook::bestAsk() const
-{
-    // Asks are sorted in ascending price; search from lowest index upward
-    for (size_t i = 0; i < PRICE_GRID_SIZE; ++i)
-    {
-        if (askLevels[i].head != nullptr)
-        {
-            return askLevels[i].head;
-        }
-    }
-    return nullptr; // no asks
+OrderNode* OrderBook::findOrder(uint64_t id) const { auto it=orderLookup.find(id); return it==orderLookup.end()?nullptr:it->second; }
+OrderNode* OrderBook::bestBid() const { return bidLevels.empty()?nullptr:bidLevels.rbegin()->second.head; }
+OrderNode* OrderBook::bestAsk() const { return askLevels.empty()?nullptr:askLevels.begin()->second.head; }
+std::vector<Order> OrderBook::orders() const {
+    std::vector<Order> result; result.reserve(size());
+    for(const auto* levels : {&bidLevels,&askLevels})
+        for(const auto& entry : *levels) for(auto* n=entry.second.head;n;n=n->next) result.push_back(n->order);
+    return result;
 }
-
-size_t OrderBook::priceToIndex(double price)
-{
-    // Convert price to cents (0.01 increments) and round to nearest integer
-    int idx = static_cast<int>(price * 100.0 + 0.5);
-    if (idx < 0 || idx >= PRICE_GRID_SIZE)
-    {
-        std::cerr << "OrderBook: Price " << price << " out of grid bounds." << std::endl;
-        throw std::out_of_range("Price out of grid bounds");
-    }
-    return static_cast<size_t>(idx);
+std::vector<std::string> OrderBook::getKnownProducts() const { return product_.empty()?std::vector<std::string>{}:std::vector<std::string>{product_}; }
+std::vector<Order> OrderBook::getOrders(OrderBookType type,const std::string& product,const std::string& timestamp) const {
+    auto result=orders(); result.erase(std::remove_if(result.begin(),result.end(),[&](const Order& o){return o.type!=type || o.product!=product || (!timestamp.empty() && o.timestamp!=timestamp);}),result.end()); return result;
 }
+Price OrderBook::getHighPrice(const std::vector<Order>& v) { Price p=0; for(const auto& o:v) p=std::max(p,o.price); return p; }
+Price OrderBook::getLowPrice(const std::vector<Order>& v) { if(v.empty()) return 0; Price p=v.front().price; for(const auto& o:v) p=std::min(p,o.price); return p; }
+void OrderBook::swap(OrderBook& o) noexcept { using std::swap; swap(product_,o.product_); bidLevels.swap(o.bidLevels); askLevels.swap(o.askLevels); orderLookup.swap(o.orderLookup); nodePool.swap(o.nodePool); }

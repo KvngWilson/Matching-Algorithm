@@ -1,18 +1,10 @@
 #pragma once
-#include <string>
+#include "Order.h"
 #include <vector>
-
-class CSVReader
-{
+class CSVReader {
 public:
-    CSVReader();
-    static std::vector<OrderBookEntry> readCSV(std::string csvFile);
-    static std::vector<std::string> tokenize(std::string csvLine, char separator);
-    static OrderBookEntry stringsToOBE(
-        std::string price,
-        std::string amount,
-        std::string timestamp,
-        std::string product,
-        OrderBookType orderType,
-        std::string username = "dataset");
+    static std::vector<Order> readCSV(const std::string& filename);
+    static std::vector<std::string> tokenize(const std::string& line, char separator);
+    static Order stringsToOBE(const std::string& price,const std::string& amount,const std::string& timestamp,
+                              const std::string& product,OrderBookType side,const std::string& username="dataset");
 };
