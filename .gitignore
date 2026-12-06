@@ -1,3 +1,9 @@
 /build
 /docs
 *.out
+
+/build-*/
+*.log
+*.snapshot
+*.snapshot.tmp
+prompt.txt

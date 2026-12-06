@@ -27,5 +27,4 @@ public:
 
 private:
     std::string journalFilename;
-    std::vector<Event> buffer;
 };

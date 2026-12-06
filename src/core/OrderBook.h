@@ -1,102 +1,51 @@
-// OrderBook.h
-// Maintains price levels and orders for a single product
-// Supports add, cancel, match, and query operations
-// Used by matching engine core and persistence modules
 #pragma once
-
-#include <cstdint>
-#include <array>
-#include <unordered_map>
-#include "Event.h"
 #include "Order.h"
-#include <iostream>
+#include <map>
+#include <memory>
+#include <unordered_map>
 #include <vector>
-#include <string>
-#include <algorithm>
-#include <vector>
-#include <string>
-
-// Constants for price grid granularity
-constexpr int PRICE_GRID_SIZE = 100000; // e.g., 0.01 increments up to 1,000.00
-
-struct OrderNode
-{
-    Order order{}; // Use default constructor for Order
-    OrderNode *prev = nullptr;
-    OrderNode *next = nullptr;
+struct OrderNode {
+    Order order{};
+    OrderNode* prev{};
+    OrderNode* next{};
 };
-
-struct PriceLevel
-{
-    OrderNode *head = nullptr;
-    OrderNode *tail = nullptr;
-};
-
-// Simple fixed-size object pool for OrderNode
-class OrderNodePool
-{
+struct PriceLevel { OrderNode* head{}; OrderNode* tail{}; WideQuantity total{}; };
+class OrderNodePool {
 public:
     static constexpr size_t POOL_SIZE = 65536;
-    OrderNodePool() : freeList(nullptr), pool{}
-    {
-        // Link all nodes into free list
-        for (size_t i = 0; i < POOL_SIZE - 1; ++i)
-        {
-            pool[i].next = &pool[i + 1];
-        }
-        pool[POOL_SIZE - 1].next = nullptr;
-        freeList = &pool[0];
-    }
-
-    OrderNode *allocate()
-    {
-        if (!freeList)
-            return nullptr; // Out of memory
-        OrderNode *node = freeList;
-        freeList = freeList->next;
-        node->prev = nullptr;
-        node->next = nullptr;
-        std::cout << "OrderNodePool: Allocated node " << node << std::endl;
-        return node;
-    }
-
-    void deallocate(OrderNode *node)
-    {
-        node->prev = nullptr;
-        node->next = freeList;
-        freeList = node;
-        std::cout << "OrderNodePool: Deallocated node " << node << std::endl;
-    }
-
+    OrderNodePool();
+    OrderNode* allocate();
+    void deallocate(OrderNode* node) noexcept;
+    OrderNodePool(const OrderNodePool&) = delete;
+    OrderNodePool& operator=(const OrderNodePool&) = delete;
 private:
-    OrderNode pool[POOL_SIZE];
-    OrderNode *freeList;
+    std::unique_ptr<OrderNode[]> pool;
+    OrderNode* freeList{};
 };
-
-class OrderBook
-    std::vector<std::string> getKnownProducts() const;
-    std::vector<Order> getOrders(OrderBookType type, const std::string& product, const std::string& timestamp) const;
-    static double getHighPrice(const std::vector<Order>& orders);
-    static double getLowPrice(const std::vector<Order>& orders);
-{
+// One instrument, single writer. Sparse levels preserve eight-decimal prices.
+class OrderBook {
 public:
-    OrderBook();
-    ~OrderBook();
-
-    // O(1) insert/cancel/best-bid/ask
-    void insertOrder(const Order &order);
+    explicit OrderBook(std::string product = {});
+    OrderBook(const OrderBook&) = delete;
+    OrderBook& operator=(const OrderBook&) = delete;
+    bool accepts(const Order& order) const;
+    bool insertOrder(const Order& order);
     bool removeOrder(uint64_t orderId);
-    OrderNode *findOrder(uint64_t orderId);
-    OrderNode *bestBid() const;
-    OrderNode *bestAsk() const;
-
+    bool reduceOrder(uint64_t orderId, Quantity fill);
+    OrderNode* findOrder(uint64_t orderId) const;
+    OrderNode* bestBid() const;
+    OrderNode* bestAsk() const;
+    size_t size() const { return orderLookup.size(); }
+    const std::string& instrument() const { return product_; }
+    std::vector<Order> orders() const;
+    std::vector<std::string> getKnownProducts() const;
+    std::vector<Order> getOrders(OrderBookType type, const std::string& product, const std::string& timestamp = {}) const;
+    static Price getHighPrice(const std::vector<Order>& orders);
+    static Price getLowPrice(const std::vector<Order>& orders);
+    void swap(OrderBook& other) noexcept;
 private:
-    static size_t priceToIndex(const double price);
-    // Price-indexed array for price levels
-    std::array<PriceLevel, PRICE_GRID_SIZE> bidLevels;
-    std::array<PriceLevel, PRICE_GRID_SIZE> askLevels;
-    // Fast order lookup
-    std::unordered_map<uint64_t, OrderNode *> orderLookup;
-    // Object pool for OrderNode
-    OrderNodePool nodePool;
+    std::string product_;
+    std::map<Price, PriceLevel> bidLevels, askLevels;
+    std::unordered_map<uint64_t, OrderNode*> orderLookup;
+    std::unique_ptr<OrderNodePool> nodePool;
 };

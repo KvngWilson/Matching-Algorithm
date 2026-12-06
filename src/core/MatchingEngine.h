@@ -1,93 +1,32 @@
-#include <cstdint>
-#ifndef MATCH_RESULT_STUB
-#define MATCH_RESULT_STUB
-struct MatchResult {
-    uint64_t filledQty = 0;
-};
-#endif
-// MatchingEngine.h
-// Template-based, zero-virtual matching engine core
-
 #pragma once
-
-#include "OrderBook.h"
-#include "Event.h"
-#include "../services/MarketDataPublisher.h"
-#include "AsyncPersistence.h"
-
-
-// MatchingEngine.h
-// Template-based, zero-virtual matching engine core
-
-#pragma once
-
-#include "OrderBook.h"
-#include "Event.h"
-#include "../services/MarketDataPublisher.h"
-#include "AsyncPersistence.h"
-
-// Modern explicit template version
-template <typename MatchingPolicy>
+#include "MatchingUtils.h"
+#include <utility>
+// Single-writer, synchronous command processor. Exceptions are fatal to the session.
+template<class MatchingPolicy>
 class MatchingEngineCore {
 public:
-    MatchingEngineCore(OrderBook& book)
-        : orderBook(book) {}
-
-    void processEvent(const Event& evt)
-    {
-        switch (evt.type)
-        {
-            case EventType::NewOrder:
-                handleNewOrder(evt);
-                break;
-
-            case EventType::CancelOrder:
-                orderBook.removeOrder(evt.orderId);
-                break;
-
-            case EventType::ModifyOrder:
-                // TODO: implement modify logic
-                break;
+    explicit MatchingEngineCore(OrderBook& book, MatchingPolicy policy = MatchingPolicy{}) : book_(book), policy_(std::move(policy)) {}
+    MatchResult processEvent(const Event& evt) {
+        if(failed_) throw std::logic_error("matching session failed; reconstruct book");
+        MatchResult rejected{0,evt.quantity,{},false};
+        if(evt.type==EventType::CancelOrder) {
+            if(!evt.orderId || evt.price || evt.quantity || evt.product!=book_.instrument()) return rejected;
+            return {0,0,{},book_.removeOrder(evt.orderId)};
         }
+        if(evt.type!=EventType::NewOrder || !book_.accepts(evt.asOrder())) return rejected;
+        // Conservative capacity admission: reject even marketable orders at full capacity.
+        if(book_.size()==OrderNodePool::POOL_SIZE) return rejected;
+        try {
+        auto result=policy_.match(book_,evt);
+        if(result.accepted && result.remainingQty) {
+            auto order=evt.asOrder(); order.amount=result.remainingQty;
+            if(!book_.insertOrder(order)) throw std::logic_error("remainder insertion failed");
+        }
+        return result;
+        } catch (...) { failed_=true; throw; }
     }
-
 private:
-    OrderBook& orderBook;
-    MatchingPolicy policy;
-
-    void handleNewOrder(const Event& evt)
-    {
-        Event incoming = evt;
-
-        // ---- MATCH ----
-        auto result = policy.match(orderBook, incoming);
-
-        uint64_t remaining = incoming.quantity - result.filledQty;
-
-        // ---- INSERT REMAINDER ----
-        if (remaining > 0)
-        {
-            Order order(
-                incoming.orderId,
-                incoming.price,
-                remaining,
-                incoming.timestamp,
-                incoming.product,
-                incoming.type
-            );
-
-            orderBook.insertOrder(order);
-        }
-
-        // ---- ASYNC SIDE EFFECTS (NOT HOT PATH) ----
-        enqueuePostTrade(evt, result);
-    }
-
-    void enqueuePostTrade(const Event& evt, const MatchResult& result)
-    {
-        // push to queue for:
-        // - wallet updates
-        // - persistence
-        // - market data
-    }
+    OrderBook& book_;
+    MatchingPolicy policy_;
+    bool failed_{false};
 };

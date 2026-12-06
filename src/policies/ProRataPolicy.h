@@ -1,11 +1,5 @@
-// ProRataPolicy.h
-// Implements pro-rata allocation matching policy
 #pragma once
-
-#include "OrderBook.h"
-#include "Event.h"
-
-struct ProRataPolicy
-{
-    void match(OrderBook &book, const Event &incoming);
+#include "MatchingPolicy.h"
+struct ProRataPolicy : MatchingPolicy {
+    MatchResult match(OrderBook& book, const Event& incoming) override;
 };

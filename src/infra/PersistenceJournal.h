@@ -33,5 +33,4 @@ public:
 
 private:
     std::string journalFilename; ///< Journal file name
-    std::vector<Event> buffer;   ///< In-memory buffer for demo
 };

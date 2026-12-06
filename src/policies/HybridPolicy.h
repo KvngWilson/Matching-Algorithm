@@ -1,19 +1,12 @@
-// HybridPolicy.h
-// Implements hybrid matching policy combining price-time and pro-rata
 #pragma once
-
-#include "OrderBook.h"
-#include "Event.h"
-
-struct HybridPolicyConfig
-{
-    double fifoPercent = 0.5; // e.g., 50% FIFO, 50% pro-rata
-    uint64_t minFifoQty = 1;  // minimum allocation for FIFO stage
+#include "MatchingPolicy.h"
+struct HybridPolicyConfig {
+    uint32_t fifoBasisPoints{5000}; // 0..10000
+    Quantity minFifoQty{1};
 };
-
-struct HybridPolicy
-{
-    HybridPolicy(HybridPolicyConfig cfg = {}) : config(cfg) {}
-    void match(OrderBook &book, const Event &incoming);
+struct HybridPolicy : MatchingPolicy {
+    explicit HybridPolicy(HybridPolicyConfig cfg = {});
+    MatchResult match(OrderBook& book,const Event& incoming) override;
+private:
     HybridPolicyConfig config;
 };
